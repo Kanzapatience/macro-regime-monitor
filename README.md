@@ -21,6 +21,15 @@ python -m src.coverage         # writes reports/data_coverage.md
 
 Incremental refresh: `python -m src.ingest_fred --start 2026-12-01`
 
+## Phase 2: point-in-time features
+
+```powershell
+python -m src.features         # builds features_daily / _weekly / _monthly + sanity checks
+```
+
+See [docs/features.md](docs/features.md) for the feature dictionary. Every feature on date *t* uses only
+information published by the close of *t* (macro data enters on its actual release date).
+
 ## Storage (`data/macro.db`, SQLite)
 
 | Table | Contents |
@@ -30,6 +39,7 @@ Incremental refresh: `python -m src.ingest_fred --start 2026-12-01`
 | `first_release` | ALFRED first-release value + date it was published (point-in-time, avoids look-ahead) |
 | `equity_prices` | OHLC, adjusted close, volume |
 | `ingest_log` | Every ingest run, success or error |
+| `features_daily` / `_weekly` / `_monthly` | Point-in-time features (Phase 2) |
 
 ## Data notes
 - `USREC` (NBER recessions) is used only to validate results, never as a model input.
