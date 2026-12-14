@@ -25,7 +25,7 @@
     },
     {
       "parameters": {
-        "command": "\"C:\\Users\\patience\\OneDrive\\Desktop\\Folders\\Quant Finance Project 1\\scripts\\run_weekly.cmd\""
+        "command": "\"%USERPROFILE%\\OneDrive\\Desktop\\Folders\\Quant Finance Project 1\\scripts\\run_weekly.cmd\""
       },
       "name": "Run weekly pipeline",
       "type": "n8n-nodes-base.executeCommand",

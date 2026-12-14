@@ -54,7 +54,7 @@ Open each workflow and select the SMTP credential in:
 ### 8. Keep n8n running
 Schedules only run while n8n is running. To start it automatically at logon:
 ```
-schtasks /create /tn "n8n macro monitor" /sc onlogon /tr "\"C:\Users\patience\OneDrive\Desktop\Folders\Quant Finance Project 1\scripts\start_n8n.cmd\""
+schtasks /create /tn "n8n macro monitor" /sc onlogon /tr "\"<project folder>\scripts\start_n8n.cmd\""
 ```
 
 ## Each Saturday

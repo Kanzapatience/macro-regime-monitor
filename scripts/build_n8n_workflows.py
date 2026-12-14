@@ -48,6 +48,16 @@ SYSTEM_PROMPT = "\n".join([
 ])
 
 
+def script_path(script: str) -> str:
+    """Absolute path to a scripts/*.cmd file. Under the user profile it is written as %USERPROFILE%\\...
+    (n8n runs the command through cmd.exe, which expands it), so the workflow files carry no username."""
+    p, home = SCRIPTS / script, Path.home()
+    try:
+        return "%USERPROFILE%\\" + str(p.relative_to(home))
+    except ValueError:
+        return str(p)
+
+
 def node(name, type_, version, params, pos, **extra):
     return {"parameters": params, "name": name, "type": type_, "typeVersion": version,
             "position": pos, "id": name.lower().replace(" ", "-").replace(":", "")[:36], **extra}
@@ -63,7 +73,7 @@ def schedule(name, cron, pos):
 
 
 def execute(name, script, pos):
-    return node(name, "n8n-nodes-base.executeCommand", 1, {"command": f'"{SCRIPTS / script}"'}, pos)
+    return node(name, "n8n-nodes-base.executeCommand", 1, {"command": f'"{script_path(script)}"'}, pos)
 
 
 def code(name, js, pos):
