@@ -52,6 +52,28 @@ Forward 1/3/6/12-month excess returns (S&P 500 total return over T-bills) by poi
 Newey-West t-stats, a circular-shift test, next-week risk by regime, and exploratory switching
 strategies with a credit-filter robustness grid (threshold x 1-week execution delay, sub-periods).
 
+## Phase 5: recession signals and lead times
+
+```powershell
+python -m src.recession        # writes reports/phase5_recession.md and table recession_prob_monthly
+```
+
+Lead times of curve inversion, re-steepening, 10y-2y, credit stress, Sahm rule and probit signals
+before each NBER recession since 1962 (signal onsets only, never before the previous recession ended);
+inversion episodes and false positives; NY Fed-style probit P(recession in t+12) in-sample and
+out-of-sample (expanding refits, assuming NBER dates are known with a 12-month delay).
+
+## Phase 6: n8n automation
+
+n8n (local, Node.js) runs the Python pipeline on a schedule: daily refresh and transition-based email
+alerts (curve inversion / re-steepening, credit stress, HY spread jump, VIX, Sahm rule, recession
+probability), and a weekly email of computed facts with a ready-to-paste prompt for Claude to draft the
+weekly note (optional fully automatic Claude API mode). Setup: [docs/n8n_setup.md](docs/n8n_setup.md).
+
+```powershell
+python -m src.monitor status   # evaluate alert rules now (no refresh, no state change)
+```
+
 ## Storage (`data/macro.db`, SQLite)
 
 | Table | Contents |
@@ -63,6 +85,9 @@ strategies with a credit-filter robustness grid (threshold x 1-week execution de
 | `ingest_log` | Every ingest run, success or error |
 | `features_daily` / `_weekly` / `_monthly` | Point-in-time features (Phase 2) |
 | `regimes_weekly` / `_monthly` | Rule-based and HMM regimes + state probabilities (Phase 3) |
+| `strategy_weekly` | Equity curves of the exploratory strategies (Phase 4) |
+| `recession_prob_monthly` | In-sample and out-of-sample recession probabilities (Phase 5) |
+| `alert_state` / `alert_log` | Alert rule status and history (Phase 6) |
 
 ## Data notes
 - `USREC` (NBER recessions) is used only to validate results, never as a model input.

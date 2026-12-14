@@ -49,6 +49,26 @@ CREATE TABLE IF NOT EXISTS equity_prices (
     PRIMARY KEY (ticker, date)
 );
 
+-- Phase 6 monitoring: current on/off status of each alert rule (alerts fire on transitions only)
+CREATE TABLE IF NOT EXISTS alert_state (
+    rule    TEXT PRIMARY KEY,
+    active  INTEGER,
+    value   TEXT,
+    since   TEXT,
+    updated TEXT
+);
+
+CREATE TABLE IF NOT EXISTS alert_log (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts        TEXT NOT NULL,
+    data_date TEXT,
+    rule      TEXT NOT NULL,
+    direction TEXT,
+    severity  TEXT,
+    title     TEXT,
+    message   TEXT
+);
+
 CREATE TABLE IF NOT EXISTS ingest_log (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     ts        TEXT NOT NULL,

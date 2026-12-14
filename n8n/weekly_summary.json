@@ -1,0 +1,115 @@
+{
+  "id": "mm0weeklysumm001",
+  "name": "Macro monitor - weekly summary",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 6"
+            }
+          ]
+        }
+      },
+      "name": "Saturday 09:00 ET",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "saturday-0900-et"
+    },
+    {
+      "parameters": {
+        "command": "\"C:\\Users\\patience\\OneDrive\\Desktop\\Folders\\Quant Finance Project 1\\scripts\\run_weekly.cmd\""
+      },
+      "name": "Run weekly pipeline",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "id": "run-weekly-pipeline"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Python monitor builds the whole email: facts table + ready-to-paste Claude prompt\nconst out = JSON.parse($input.first().json.stdout);\nreturn [{ json: out }];"
+      },
+      "name": "Parse JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "parse-json"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.email.from }}",
+        "toEmail": "={{ $json.email.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Email facts and prompt",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        0
+      ],
+      "id": "email-facts-and-prompt"
+    }
+  ],
+  "connections": {
+    "Saturday 09:00 ET": {
+      "main": [
+        [
+          {
+            "node": "Run weekly pipeline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run weekly pipeline": {
+      "main": [
+        [
+          {
+            "node": "Parse JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse JSON": {
+      "main": [
+        [
+          {
+            "node": "Email facts and prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/New_York",
+    "errorWorkflow": "mm0errorhandler1"
+  },
+  "pinData": {},
+  "tags": []
+}

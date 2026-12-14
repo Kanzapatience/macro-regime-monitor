@@ -1,0 +1,115 @@
+{
+  "id": "mm0dailyalerts01",
+  "name": "Macro monitor - daily alerts",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * 2-6"
+            }
+          ]
+        }
+      },
+      "name": "Tue-Sat 07:00 ET",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "tue-sat-0700-et"
+    },
+    {
+      "parameters": {
+        "command": "\"C:\\Users\\patience\\OneDrive\\Desktop\\Folders\\Quant Finance Project 1\\scripts\\run_daily.cmd\""
+      },
+      "name": "Run daily pipeline",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "id": "run-daily-pipeline"
+    },
+    {
+      "parameters": {
+        "jsCode": "// stdout of the Python monitor is a single JSON object\nconst out = JSON.parse($input.first().json.stdout);\n// Alerts fire only on state transitions; nothing to send on a quiet day\nif (!out.alert_count) return [];\nreturn [{ json: out }];"
+      },
+      "name": "Parse JSON, keep alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "parse-json,-keep-alerts"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.email.from }}",
+        "toEmail": "={{ $json.email.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Email alerts",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        0
+      ],
+      "id": "email-alerts"
+    }
+  ],
+  "connections": {
+    "Tue-Sat 07:00 ET": {
+      "main": [
+        [
+          {
+            "node": "Run daily pipeline",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run daily pipeline": {
+      "main": [
+        [
+          {
+            "node": "Parse JSON, keep alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse JSON, keep alerts": {
+      "main": [
+        [
+          {
+            "node": "Email alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/New_York",
+    "errorWorkflow": "mm0errorhandler1"
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -10,3 +10,5 @@ data/raw/*
 desktop.ini
 *.ico
 ~$*.docx
+data/monitor.log
+reports/weekly/

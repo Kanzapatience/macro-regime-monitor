@@ -1,0 +1,56 @@
+{
+  "id": "mm0errorhandler1",
+  "name": "Macro monitor - error handler",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "On workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "on-workflow-error"
+    },
+    {
+      "parameters": {
+        "fromEmail": "you@gmail.com",
+        "toEmail": "you@gmail.com",
+        "subject": "={{ '[Macro monitor] FAILED: ' + $json.workflow.name }}",
+        "emailFormat": "html",
+        "html": "={{ '<p style=\"font-family:Arial,sans-serif\"><b>Workflow:</b> ' + $json.workflow.name + '<br><b>Failed node:</b> ' + ($json.execution.lastNodeExecuted || 'n/a') + '<br><b>Error:</b> ' + (($json.execution.error && $json.execution.error.message) || 'n/a') + '<br><b>Execution:</b> ' + ($json.execution.url || 'n/a') + '</p><p style=\"font-family:Arial,sans-serif;font-size:12px\">Python logs: data/monitor.log in the project folder.</p>' }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Email failure",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        0
+      ],
+      "id": "email-failure"
+    }
+  ],
+  "connections": {
+    "On workflow error": {
+      "main": [
+        [
+          {
+            "node": "Email failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}
