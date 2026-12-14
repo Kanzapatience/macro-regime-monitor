@@ -42,6 +42,16 @@ python -m src.regimes          # rule-based + HMM regimes, writes reports/phase3
 - `hmm_*` columns are full-sample smoothed (descriptive). `hmm_oos_*` columns come from yearly
   expanding-window refits with filtered (forward-only) probabilities: the only version used for returns.
 
+## Phase 4: equity behaviour by regime
+
+```powershell
+python -m src.returns          # writes reports/phase4_returns.md and table strategy_weekly
+```
+
+Forward 1/3/6/12-month excess returns (S&P 500 total return over T-bills) by point-in-time regime,
+Newey-West t-stats, a circular-shift test, next-week risk by regime, and exploratory switching
+strategies with a credit-filter robustness grid (threshold x 1-week execution delay, sub-periods).
+
 ## Storage (`data/macro.db`, SQLite)
 
 | Table | Contents |
