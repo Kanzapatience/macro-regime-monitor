@@ -149,6 +149,8 @@ PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yield Curve & Macro Regime Monitor</title>
+<meta name="claude:search" content="A macro research dashboard tracking the US Treasury yield curve, credit spreads, volatility and recession signals. Readers scan headline tiles, then hover over charts of the 10y-3m spread since 1962, a recession-probability model, market regimes from a hidden Markov model against the S&amp;P 500, and risk by regime. Clean light or dark layout with NBER recession shading, like an economics research desk or quant monitor.">
+
 <script src="__PLOTLY__"></script>
 <style>
 .viz-root {
@@ -373,6 +375,9 @@ document.getElementById('asof').textContent = D.kpis[1] ? D.kpis[1].as_of : '';
 document.getElementById('gen').textContent = D.generated;
 renderAll();
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderAll);
+// the viewer (e.g. claude.ai) may set data-theme on <html>; chart colours are read at render, so redraw
+const themeObserver = new MutationObserver(renderAll);
+themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 </script>
 </body>
 </html>
