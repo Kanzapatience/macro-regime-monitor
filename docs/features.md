@@ -49,7 +49,7 @@ the previous release stays current.
 |---|---|
 | `unrate`, `unrate_period` | Unemployment rate and the month it refers to |
 | `unrate_chg_3m`, `unrate_chg_12m` | Change in unemployment rate, pp |
-| `cpi_yoy`, `cpi_3m_ann`, `cpi_period` | CPI inflation y/y and 3-month annualized, %; reference month |
+| `cpi_yoy`, `cpi_3m_ann`, `cpi_period` | CPI inflation y/y (from NSA CPI, never revised) and 3-month annualized (latest-vintage SA CPI, near point-in-time), %; reference month. Release dates come from ALFRED first releases. First-release CPI *values* are not used: their index base changed in Jan 1988. |
 | `sahm` | Real-time Sahm rule indicator (>= 0.5 historically signals recession) |
 | `claims_4wk`, `claims_4wk_yoy` | Initial claims 4-week average and its y/y % change |
 

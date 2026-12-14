@@ -31,7 +31,8 @@ FRED_SERIES = [
     {"id": "VIXCLS", "group": "vol", "first_release": False},
     # --- Macro (revised -> pull first release too) ---
     {"id": "UNRATE",       "group": "macro", "first_release": True},
-    {"id": "CPIAUCSL",     "group": "macro", "first_release": True},
+    {"id": "CPIAUCSL",     "group": "macro", "first_release": True},   # first-release used for release DATES only
+    {"id": "CPIAUCNS",     "group": "macro", "first_release": False},  # NSA CPI is not revised -> point-in-time y/y
     {"id": "ICSA",         "group": "macro", "first_release": True},
     {"id": "SAHMREALTIME", "group": "macro", "first_release": False},  # already real-time by construction
     # --- Labels (validation only, never a model input) ---

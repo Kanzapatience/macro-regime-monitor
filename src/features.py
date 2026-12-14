@@ -94,8 +94,19 @@ def monthly_macro(conn, latest: pd.DataFrame) -> pd.DataFrame:
         return p.reindex(pd.date_range(p.index.min(), p.index.max(), freq="MS"))
 
     un = to_month(load_pit(conn, "UNRATE", latest["UNRATE"]))
-    cpi = to_month(load_pit(conn, "CPIAUCSL", latest["CPIAUCSL"]))
     sahm = latest["SAHMREALTIME"].dropna()
+
+    # CPI: first-release *values* change index base (1967=100 -> 1982-84=100 in Jan 1988), so they
+    # cannot be compared across vintages. Use them only for release DATES; take y/y from NSA CPI
+    # (never revised, one consistent base) and the 3m rate from latest-vintage SA CPI (seasonal-factor
+    # revisions are small: near point-in-time).
+    cpi_dates = load_pit(conn, "CPIAUCSL", latest["CPIAUCSL"]).set_index("date")["known_from"]
+    cpi = pd.DataFrame({"nsa": latest["CPIAUCNS"], "sa": latest["CPIAUCSL"]}).dropna(how="all")
+    cpi = cpi.reindex(pd.date_range(cpi.index.min(), cpi.index.max(), freq="MS"))
+    cpi["known_from"] = cpi_dates.reindex(cpi.index)
+    cpi["known_from"] = cpi["known_from"].fillna(
+        pd.Series(cpi.index + pd.Timedelta(days=ASSUMED_LAG_DAYS["CPIAUCSL"]), index=cpi.index))
+    cpi["value"] = cpi["nsa"]
 
     f_un = pd.DataFrame({
         "known_from": un["known_from"],
@@ -107,7 +118,7 @@ def monthly_macro(conn, latest: pd.DataFrame) -> pd.DataFrame:
     f_cpi = pd.DataFrame({
         "known_from": cpi["known_from"],
         "cpi_yoy": 100 * (cpi["value"] / cpi["value"].shift(12) - 1),
-        "cpi_3m_ann": 100 * ((cpi["value"] / cpi["value"].shift(3)) ** 4 - 1),
+        "cpi_3m_ann": 100 * ((cpi["sa"] / cpi["sa"].shift(3)) ** 4 - 1),
         "cpi_period": cpi.index.strftime("%Y-%m").where(cpi["value"].notna()),
     })
     # Sahm (real-time series): released with the jobs report for the same month
@@ -211,6 +222,15 @@ def sanity_checks(conn, f: pd.DataFrame):
     # 2. our 10y-2y vs FRED's T10Y2Y
     both = pd.concat([f["slope_10y2y"], latest["T10Y2Y"].reindex(f.index)], axis=1).dropna()
     print(f"10y2y vs FRED T10Y2Y: max |diff| {(both.iloc[:, 0] - both.iloc[:, 1]).abs().max():.3f}pp")
+
+    # 2b. plausible ranges (catches index-base breaks and splices)
+    bounds = {"cpi_yoy": (-5, 20), "cpi_3m_ann": (-15, 30), "unrate": (2, 16), "unrate_chg_12m": (-10, 12),
+              "slope_10y3m": (-6, 6), "baa10y": (0, 8), "vix": (5, 100), "claims_4wk_yoy": (-95, 3500)}  # 2020-21 COVID base effects are real
+    for col, (lo, hi) in bounds.items():
+        s = f[col].dropna()
+        bad = s[(s < lo) | (s > hi)]
+        status = "OK" if bad.empty else f"FAIL: {len(bad)} days outside, e.g. {bad.index[0].date()}={bad.iloc[0]:.2f}"
+        print(f"range {col:<16} [{s.min():8.2f}, {s.max():8.2f}] expected [{lo}, {hi}]  {status}")
 
     # 3. point-in-time demo: COVID unemployment spike
     for d in ("2020-04-15", "2020-05-07", "2020-05-08"):

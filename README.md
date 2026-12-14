@@ -30,6 +30,18 @@ python -m src.features         # builds features_daily / _weekly / _monthly + sa
 See [docs/features.md](docs/features.md) for the feature dictionary. Every feature on date *t* uses only
 information published by the close of *t* (macro data enters on its actual release date).
 
+## Phase 3: regime detection
+
+```powershell
+python -m src.regimes          # rule-based + HMM regimes, writes reports/phase3_regimes.md
+```
+
+- **Rule-based baseline:** curve inverted (10y-3m < 0) x credit stress (Baa-10y 3y z-score > 1).
+- **Gaussian HMM (K=4)** on weekly 10y-3m slope, Baa-10y spread, log realized vol, 12m change in
+  unemployment, 1987+. States: Recovery, Late cycle calm, Late cycle stress, Contraction.
+- `hmm_*` columns are full-sample smoothed (descriptive). `hmm_oos_*` columns come from yearly
+  expanding-window refits with filtered (forward-only) probabilities: the only version used for returns.
+
 ## Storage (`data/macro.db`, SQLite)
 
 | Table | Contents |
@@ -40,6 +52,7 @@ information published by the close of *t* (macro data enters on its actual relea
 | `equity_prices` | OHLC, adjusted close, volume |
 | `ingest_log` | Every ingest run, success or error |
 | `features_daily` / `_weekly` / `_monthly` | Point-in-time features (Phase 2) |
+| `regimes_weekly` / `_monthly` | Rule-based and HMM regimes + state probabilities (Phase 3) |
 
 ## Data notes
 - `USREC` (NBER recessions) is used only to validate results, never as a model input.
