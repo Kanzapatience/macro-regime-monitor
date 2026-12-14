@@ -84,6 +84,20 @@ def curve(conn) -> dict:
             "ago": [r(v) for v in ago.values], "ago_date": ago.name.strftime("%Y-%m-%d")}
 
 
+def curve_history(conn) -> dict:
+    """Monthly-average curve since the 2y starts (Jun 1976), for the playback slider."""
+    d = pd.read_sql("SELECT date, y3m_bey, y2, y5, y10, y30 FROM features_daily WHERE date >= '1976-06-01' ORDER BY date",
+                    conn, parse_dates=["date"]).set_index("date")
+    m = d.resample("ME").mean()
+    m = m[m["y2"].notna()]
+    u = pd.read_sql("SELECT date, value FROM observations WHERE series_id='USREC' AND date >= '1976-01-01'",
+                    conn, parse_dates=["date"]).set_index("date")["value"]
+    u.index = u.index + pd.offsets.MonthEnd(0)
+    rec = u.reindex(m.index).fillna(0)  # months NBER hasn't covered yet count as no recession
+    return {"date": [i.strftime("%Y-%m") for i in m.index], "y": [[r(v) for v in row] for row in m.values],
+            "rec": rec.astype(int).tolist()}
+
+
 def spread_and_prob(conn) -> dict:
     m = pd.read_sql("SELECT date, slope_10y3m, p_insample, p_oos FROM recession_prob_monthly ORDER BY date", conn)
     return {"date": m["date"].tolist(), "slope": [r(v) for v in m["slope_10y3m"]],
@@ -135,7 +149,7 @@ def alerts(conn) -> list[dict]:
 def collect() -> dict:
     conn = db.connect()
     data = {"generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "states": HMM_ORDER,
-            "kpis": kpis(conn), "curve": curve(conn), "monthly": spread_and_prob(conn),
+            "kpis": kpis(conn), "curve": curve(conn), "curve_hist": curve_history(conn), "monthly": spread_and_prob(conn),
             "recessions": recessions(conn), "regimes": regime_timeline(conn), "regime_stats": regime_stats(conn),
             "leads": leads(conn), "alerts": alerts(conn)}
     conn.close()
@@ -149,76 +163,140 @@ PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yield Curve & Macro Regime Monitor</title>
-<meta name="claude:search" content="A macro research dashboard tracking the US Treasury yield curve, credit spreads, volatility and recession signals. Readers scan headline tiles, then hover over charts of the 10y-3m spread since 1962, a recession-probability model, market regimes from a hidden Markov model against the S&amp;P 500, and risk by regime. Clean light or dark layout with NBER recession shading, like an economics research desk or quant monitor.">
+<meta name="claude:search" content="An interactive macro research dashboard tracking the US Treasury yield curve, credit spreads, volatility and recession signals. Readers scan animated headline tiles, play the yield curve back month by month since 1976, zoom the 10y-3m spread and a recession-probability model with range buttons, and highlight hidden-Markov market regimes against the S&amp;P 500. Soft pastel light mode and a deep purple-and-pink dark mode with NBER recession shading.">
 
 <script src="__PLOTLY__"></script>
 <style>
+/* Light: minimal pastels. Dark: deep purples with pink. Series hues validated with the dataviz palette checker
+   (CVD, normal-vision separation, lightness band) against each mode's card surface. */
 .viz-root {
   color-scheme: light;
-  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
-  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10); --shade: rgba(25,25,25,0.08);
-  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
-  --critical: #dc3c3d; --warning: #fbb315;
+  --page: #faf7fc; --glow-1: rgba(154,124,240,0.10); --glow-2: rgba(240,111,159,0.08);
+  --surface-1: #ffffff; --text-primary: #2a2238; --text-secondary: #6f6585;
+  --grid: #f0ebf6; --axis: #d9d0e6; --border: #ece5f4; --shade: rgba(154,124,240,0.11);
+  --chip: #f4effb; --chip-active: #e6dcfb; --lift: 0 6px 22px rgba(120,90,190,0.12);
+  --accent-a: #c9b8f7; --accent-b: #f6b5cf; --accent-c: #a8dbe8;
+  --series-1: #9a7cf0; --series-2: #f06f9f; --series-3: #38a9c9; --series-4: #c9a227;
+  --on-series: #1a1328; --critical: #d23d55;
 }
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme="light"])) .viz-root {
     color-scheme: dark;
-    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
-    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --shade: rgba(239,239,239,0.09);
-    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --page: #120d1f; --glow-1: rgba(154,124,240,0.20); --glow-2: rgba(217,70,140,0.14);
+    --surface-1: #1b1430; --text-primary: #f1eafc; --text-secondary: #a99bc4;
+    --grid: #2a2140; --axis: #4a3d66; --border: #2e2447; --shade: rgba(192,160,255,0.10);
+    --chip: #251c3d; --chip-active: #3b2b63; --lift: 0 8px 28px rgba(217,70,140,0.16);
+    --accent-a: #9a7cf0; --accent-b: #d9468c; --accent-c: #3aaabf;
+    --series-1: #9a7cf0; --series-2: #d9468c; --series-3: #3aaabf; --series-4: #c29026;
+    --critical: #ff6b8a;
   }
 }
 :root[data-theme="dark"] .viz-root {
   color-scheme: dark;
-  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
-  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --shade: rgba(239,239,239,0.09);
-  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --page: #120d1f; --glow-1: rgba(154,124,240,0.20); --glow-2: rgba(217,70,140,0.14);
+  --surface-1: #1b1430; --text-primary: #f1eafc; --text-secondary: #a99bc4;
+  --grid: #2a2140; --axis: #4a3d66; --border: #2e2447; --shade: rgba(192,160,255,0.10);
+  --chip: #251c3d; --chip-active: #3b2b63; --lift: 0 8px 28px rgba(217,70,140,0.16);
+  --accent-a: #9a7cf0; --accent-b: #d9468c; --accent-c: #3aaabf;
+  --series-1: #9a7cf0; --series-2: #d9468c; --series-3: #3aaabf; --series-4: #c29026;
+  --critical: #ff6b8a;
 }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; padding: 24px clamp(12px, 3vw, 40px) 48px; }
-header h1 { font-size: 22px; margin: 0 0 4px; }
+.viz-root {
+  color: var(--text-primary); min-height: 100vh; padding: 28px clamp(12px, 3vw, 40px) 48px;
+  background: radial-gradient(900px 520px at 8% -8%, var(--glow-1), transparent 70%),
+              radial-gradient(800px 480px at 100% 0%, var(--glow-2), transparent 70%), var(--page);
+  background-attachment: fixed;
+}
+header h1 { font-size: 24px; margin: 0 0 6px; letter-spacing: -0.01em; }
+header h1 span { background: linear-gradient(90deg, var(--series-1), var(--series-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 header p, .note { color: var(--text-secondary); font-size: 13px; margin: 0; }
+.accent-bar { height: 3px; width: 140px; border-radius: 3px; margin: 10px 0 0;
+  background: linear-gradient(90deg, var(--accent-a), var(--accent-b), var(--accent-c), var(--accent-a)); background-size: 300% 100%; }
+.pulse { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--series-3); margin-right: 6px; vertical-align: 0; position: relative; }
 .grid { display: grid; gap: 16px; margin-top: 16px; }
 .tiles { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .two { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
 .three { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; min-width: 0;
+  transition: transform .25s ease, box-shadow .25s ease; }
+.card:hover { transform: translateY(-2px); box-shadow: var(--lift); }
 .card h2 { font-size: 15px; margin: 0 0 2px; }
 .card .sub { color: var(--text-secondary); font-size: 12px; margin: 0 0 8px; }
+.card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.tile { position: relative; overflow: hidden; }
+.tile::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); opacity: .8; }
 .tile .label { color: var(--text-secondary); font-size: 12px; }
-.tile .value { font-size: 26px; font-weight: 600; margin: 4px 0 2px; }
+.tile .value { font-size: 26px; font-weight: 650; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
 .tile .value.regime { font-size: 19px; }
 .tile .meta { color: var(--text-secondary); font-size: 12px; }
 .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--critical); margin-top: 4px; }
-.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .chart { width: 100%; height: 300px; }
-.chart.tall { height: 380px; }
+.chart.tall { height: 400px; }
 .chart.short { height: 240px; }
+.chart.curve { height: 250px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip, .btn { font: inherit; font-size: 12px; color: var(--text-primary); background: var(--chip); border: 1px solid var(--border);
+  border-radius: 999px; padding: 4px 11px; cursor: pointer; transition: background .2s, transform .15s; }
+.chip:hover, .btn:hover { background: var(--chip-active); }
+.chip:active, .btn:active { transform: scale(.96); }
+.chip[aria-pressed="true"] { background: var(--chip-active); border-color: var(--series-1); font-weight: 600; }
+.chip:focus-visible, .btn:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.tm-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; }
+.tm-row input[type=range] { flex: 1; accent-color: var(--series-1); min-width: 80px; }
+.tm-date { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; }
+.tm-readout { font-size: 12px; color: var(--text-secondary); min-height: 22px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.flag { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; border: 1px solid var(--border); background: var(--chip); color: var(--text-primary); }
+.flag.inv { color: var(--critical); }
+.regime-info { font-size: 12px; color: var(--text-secondary); min-height: 18px; margin: 6px 0 0; }
 table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--grid); }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
 th { color: var(--text-secondary); font-weight: 600; }
+tbody tr, #tbl-regimes tr { transition: background .2s; }
+tr.hl { background: var(--chip); }
 .lead-pos { font-weight: 600; }
-details summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; margin-top: 6px; }
 .findings li { margin-bottom: 6px; font-size: 14px; line-height: 1.45; }
+.findings li::marker { color: var(--series-2); }
 footer { color: var(--text-secondary); font-size: 12px; margin-top: 24px; }
+
+/* movement (all of it switched off for prefers-reduced-motion) */
+@media (prefers-reduced-motion: no-preference) {
+  .accent-bar { animation: shimmer 8s linear infinite; }
+  .pulse::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--series-3); animation: ping 2.2s ease-out infinite; }
+  .anim .card { opacity: 0; transform: translateY(14px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1), box-shadow .25s ease; }
+  .anim .card.in { opacity: 1; transform: none; }
+  .anim .card.in:hover { transform: translateY(-2px); }
+}
+@keyframes shimmer { to { background-position: 300% 0; } }
+@keyframes ping { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.8); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .card, .card:hover, .chip, .btn { transition: none; transform: none; } }
 </style>
 </head>
 <body>
 <div class="viz-root" id="root">
 <header>
-  <h1>Yield Curve &amp; Macro Regime Monitor</h1>
-  <p>Data through <span id="asof"></span> · generated <span id="gen"></span> · every series point-in-time (macro data enters on its release date)</p>
+  <h1><span>Yield Curve &amp; Macro Regime Monitor</span></h1>
+  <p><span class="pulse" aria-hidden="true"></span>Updated daily · data through <span id="asof"></span> · generated <span id="gen"></span> · every series point-in-time (macro data enters on its release date)</p>
+  <div class="accent-bar"></div>
 </header>
 
 <section class="grid tiles" id="tiles"></section>
 
 <section class="grid two">
-  <div class="card">
-    <h2>Treasury yield curve</h2><p class="sub">Now vs one year ago, % (FRED DTB3 → BEY, DGS2/5/10/30)</p>
-    <div class="chart short" id="ch-curve"></div>
+  <div class="card" data-reveal="curve">
+    <h2>Yield curve time machine</h2>
+    <p class="sub">Monthly average Treasury curve, % (3m bill as bond-equivalent, 2y, 5y, 10y, 30y). Press play or drag; dotted line = latest</p>
+    <div class="tm-row">
+      <button class="btn" id="tm-play" type="button" aria-label="Play the yield curve history">&#9654; Play</button>
+      <input type="range" id="tm-slider" aria-label="Month">
+      <span class="tm-date" id="tm-date"></span>
+    </div>
+    <div class="chart curve" id="ch-curve"></div>
+    <div class="tm-readout" id="tm-readout" aria-live="polite"></div>
   </div>
-  <div class="card">
+  <div class="card" data-reveal="findings">
     <h2>Key findings</h2>
     <ul class="findings">
       <li><b>The 10y-3m inversion preceded all 8 recessions since 1962</b>, by 6-17 months (median 12). False alarms: 1966-67 and 2022-24, the longest inversion on record.</li>
@@ -230,26 +308,32 @@ footer { color: var(--text-secondary); font-size: 12px; margin-top: 24px; }
 </section>
 
 <section class="grid">
-  <div class="card">
-    <h2>10y-3m spread since 1962</h2><p class="sub">Monthly average, percentage points; grey bands are NBER recessions (FRED USREC)</p>
+  <div class="card" data-reveal="spread">
+    <h2>10y-3m spread since 1962</h2><p class="sub">Monthly average, percentage points; shaded bands are NBER recessions (FRED USREC). Range buttons and drag-to-zoom also move the chart below</p>
     <div class="chart" id="ch-spread"></div>
   </div>
-  <div class="card">
+  <div class="card" data-reveal="prob">
     <h2>Recession probability, 12 months ahead</h2>
     <p class="sub">Probit on the 10y-3m spread (NY Fed style), %. Out-of-sample uses only data and NBER dates known at the time; dotted line = 30% alert</p>
     <div class="chart" id="ch-prob"></div>
   </div>
-  <div class="card">
-    <h2>Market regimes (HMM, out-of-sample) and the S&amp;P 500</h2>
-    <p class="sub">Top: S&amp;P 500 total-return index, log scale (^SP500TR). Bottom: regime each week from yearly expanding refits, filtered probabilities only</p>
+  <div class="card" data-reveal="regime">
+    <div class="card-head">
+      <div>
+        <h2>Market regimes (HMM, out-of-sample) and the S&amp;P 500</h2>
+        <p class="sub">Top: S&amp;P 500 total-return index, log scale (^SP500TR). Bottom: regime each week from yearly expanding refits, filtered probabilities only</p>
+      </div>
+      <div class="chips" id="regime-chips" role="group" aria-label="Highlight a regime"></div>
+    </div>
     <div class="chart tall" id="ch-regime"></div>
+    <p class="regime-info" id="regime-info">Pick a regime (or click a bar below) to highlight its weeks on the chart.</p>
   </div>
 </section>
 
 <section class="grid three">
-  <div class="card"><h2>Equity volatility by regime</h2><p class="sub">Annualized, next-week returns, %</p><div class="chart short" id="ch-vol"></div></div>
-  <div class="card"><h2>Worst fall in the next 6 months</h2><p class="sub">Average forward 6-month max drawdown, %</p><div class="chart short" id="ch-mdd"></div></div>
-  <div class="card"><h2>Next-6-month excess return</h2><p class="sub">Mean over T-bills, % with 95% Newey-West interval</p><div class="chart short" id="ch-xs"></div></div>
+  <div class="card" data-reveal="vol"><h2>Equity volatility by regime</h2><p class="sub">Annualized, next-week returns, %</p><div class="chart short" id="ch-vol"></div></div>
+  <div class="card" data-reveal="mdd"><h2>Worst fall in the next 6 months</h2><p class="sub">Average forward 6-month max drawdown, %</p><div class="chart short" id="ch-mdd"></div></div>
+  <div class="card" data-reveal="xs"><h2>Next-6-month excess return</h2><p class="sub">Mean over T-bills, % with 95% Newey-West interval</p><div class="chart short" id="ch-xs"></div></div>
 </section>
 <section class="grid">
   <div class="card">
@@ -271,12 +355,22 @@ footer { color: var(--text-secondary); font-size: 12px; margin-top: 24px; }
 
 <script>
 const D = __DATA__;
-// ?theme=light or ?theme=dark overrides the OS setting
+// ?theme=light or ?theme=dark overrides the OS setting (when opened as a file)
 const forced = new URLSearchParams(location.search).get('theme');
 if (forced === 'light' || forced === 'dark') document.documentElement.dataset.theme = forced;
-const css = n => getComputedStyle(document.getElementById('root')).getPropertyValue(n).trim();
+const MOTION = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const root = document.getElementById('root');
+if (MOTION) root.classList.add('anim');
+const css = n => getComputedStyle(root).getPropertyValue(n).trim();
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const hexA = (hex, a) => { const h = hex.replace('#', ''); const n = parseInt(h, 16);
+  return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
 const stateColor = () => Object.fromEntries(D.states.map((s, i) => [s, css('--series-' + (i + 1))]));
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const ym = s => MONTHS[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4);
+let selected = null;          // highlighted regime
+const revealed = new Set();   // cards whose entrance animation already ran
 
 function baseLayout(extra = {}) {
   return Object.assign({
@@ -285,7 +379,7 @@ function baseLayout(extra = {}) {
     margin: { l: 48, r: 16, t: 8, b: 36 },
     xaxis: { gridcolor: css('--grid'), linecolor: css('--axis'), zeroline: false },
     yaxis: { gridcolor: css('--grid'), linecolor: css('--axis'), zeroline: false },
-    hoverlabel: { bgcolor: css('--surface-1'), bordercolor: css('--axis'), font: { color: css('--text-primary') } },
+    hoverlabel: { bgcolor: css('--surface-1'), bordercolor: css('--series-1'), font: { color: css('--text-primary') } },
     legend: { orientation: 'h', x: 0, y: 1.12, font: { color: css('--text-secondary') } },
     showlegend: false,
   }, extra);
@@ -294,73 +388,211 @@ const recShapes = (yref = 'paper') => D.recessions.map(([a, b]) => ({ type: 'rec
   fillcolor: css('--shade'), line: { width: 0 }, layer: 'below' }));
 const cfg = { displayModeBar: false, responsive: true };
 
+// ---------------------------------------------------------------- tiles (numbers count up on first view)
 function tiles() {
   const colors = stateColor();
-  document.getElementById('tiles').innerHTML = D.kpis.map(k => `
-    <div class="card tile">
+  document.getElementById('tiles').innerHTML = D.kpis.map((k, i) => `
+    <div class="card tile" data-reveal="tile${i}" style="transition-delay:${MOTION ? i * 60 : 0}ms">
       <div class="label">${esc(k.label)}</div>
-      <div class="value${k.regime ? ' regime' : ''}">${k.regime ? `<span class="swatch" style="background:${colors[k.value]}"></span>` : ''}${esc(k.value)}</div>
+      <div class="value${k.regime ? ' regime' : ''}" data-final="${esc(k.value)}">${k.regime ? `<span class="swatch" style="background:${colors[k.value]}"></span>` : ''}<span class="num">${esc(k.value)}</span></div>
       <div class="meta">${k.change ? esc(k.change) + (k.regime || String(k.change).includes('vs') ? '' : ' 1w') + ' · ' : ''}${esc(k.as_of)}</div>
       <div class="meta">${esc(k.source)}</div>
       ${k.alert ? '<div class="badge">&#9888; Alert on</div>' : ''}
     </div>`).join('');
 }
+function countUp(el) {
+  const span = el.querySelector('.num'), final = span.textContent;
+  const m = final.match(/^([+-]?)(\d+(?:\.\d+)?)(.*)$/);
+  if (!m || !MOTION) return;
+  const target = parseFloat(m[2]), dec = (m[2].split('.')[1] || '').length, t0 = performance.now();
+  const step = now => {
+    const t = Math.min(1, (now - t0) / 900);
+    span.textContent = m[1] + (target * easeOut(t)).toFixed(dec) + m[3];
+    if (t < 1) requestAnimationFrame(step); else span.textContent = final;
+  };
+  requestAnimationFrame(step);
+}
 
-function charts() {
+// ---------------------------------------------------------------- yield curve time machine
+const H = D.curve_hist;
+let tmIdx = H.date.length - 1, tmTimer = null;
+const tmTop = y => Math.max(6, Math.ceil(Math.max(...y.filter(v => v != null)) + 1));
+function curveChart() {
   const c = D.curve;
   Plotly.react('ch-curve', [
-    { x: c.x, y: c.now, name: 'Now (' + c.now_date + ')', mode: 'lines+markers', line: { width: 2, color: css('--series-1') }, marker: { size: 8 },
-      hovertemplate: '%{x}: %{y:.2f}%<extra>Now</extra>' },
-    { x: c.x, y: c.ago, name: '1 year ago (' + c.ago_date + ')', mode: 'lines+markers', line: { width: 2, color: css('--series-2') }, marker: { size: 8 },
-      hovertemplate: '%{x}: %{y:.2f}%<extra>1 year ago</extra>' },
-  ], baseLayout({ showlegend: true, yaxis: { gridcolor: css('--grid'), ticksuffix: '%' }, xaxis: { type: 'category', linecolor: css('--axis') } }), cfg);
+    { x: c.x, y: H.y[tmIdx], name: 'Selected month', mode: 'lines+markers', line: { width: 3, color: css('--series-1'), shape: 'spline', smoothing: 0.6 },
+      marker: { size: 9, color: css('--series-1'), line: { width: 2, color: css('--surface-1') } }, hovertemplate: '%{x}: %{y:.2f}%<extra></extra>' },
+    { x: c.x, y: c.now, name: 'Latest (' + c.now_date + ')', mode: 'lines+markers', line: { width: 2, dash: 'dot', color: css('--text-secondary') },
+      marker: { size: 6, color: css('--text-secondary') }, hovertemplate: '%{x}: %{y:.2f}%<extra>Latest ' + c.now_date + '</extra>' },
+  ], baseLayout({ showlegend: true, legend: { orientation: 'h', x: 0, y: 1.14, font: { color: css('--text-secondary') } }, margin: { l: 44, r: 12, t: 20, b: 30 },
+    yaxis: { gridcolor: css('--grid'), ticksuffix: '%', range: [0, tmTop(H.y[tmIdx])], zeroline: false },
+    xaxis: { type: 'category', linecolor: css('--axis') } }), cfg);
+  tmReadout();
+}
+function tmReadout() {
+  const y = H.y[tmIdx], sp = y[3] != null && y[0] != null ? y[3] - y[0] : null;
+  document.getElementById('tm-date').textContent = ym(H.date[tmIdx]);
+  document.getElementById('tm-slider').value = tmIdx;
+  document.getElementById('tm-readout').innerHTML =
+    `<span>3m ${y[0]?.toFixed(2)}% · 10y ${y[3]?.toFixed(2)}% · 10y-3m <b>${sp == null ? 'n/a' : (sp >= 0 ? '+' : '') + sp.toFixed(2) + 'pp'}</b></span>` +
+    (sp != null && sp < 0 ? '<span class="flag inv">&#9660; Inverted</span>' : '') +
+    (H.rec[tmIdx] ? '<span class="flag">&#9632; NBER recession</span>' : '');
+}
+function tmGo(i, ms) {
+  tmIdx = i;
+  const y = H.y[i];
+  Plotly.animate('ch-curve', { data: [{ y }], traces: [0], layout: { 'yaxis.range': [0, tmTop(y)] } },
+    { transition: { duration: MOTION ? ms : 0, easing: 'linear' }, frame: { duration: MOTION ? ms : 0, redraw: false }, mode: 'immediate' });
+  tmReadout();
+}
+function tmStop() { clearInterval(tmTimer); tmTimer = null; document.getElementById('tm-play').innerHTML = '&#9654; Play'; }
+function tmPlay() {
+  if (tmTimer) return tmStop();
+  if (tmIdx >= H.date.length - 1) tmIdx = 0;
+  document.getElementById('tm-play').innerHTML = '&#10074;&#10074; Pause';
+  tmTimer = setInterval(() => {
+    const next = Math.min(H.date.length - 1, tmIdx + 2);
+    tmGo(next, 85);
+    if (next >= H.date.length - 1) tmStop();
+  }, 90);
+}
+const slider = document.getElementById('tm-slider');
+slider.min = 0; slider.max = H.date.length - 1; slider.value = tmIdx;
+slider.addEventListener('input', () => { tmStop(); tmGo(+slider.value, 60); });
+document.getElementById('tm-play').addEventListener('click', tmPlay);
 
-  const m = D.monthly;
+// ---------------------------------------------------------------- spread + probability (linked zoom)
+const m = D.monthly, xFull = [m.date[0], m.date[m.date.length - 1]];
+function spreadCharts() {
+  const s1 = css('--series-1'), s2 = css('--series-2');
+  const lo = Math.min(...m.slope.filter(v => v != null)), hi = Math.max(...m.slope.filter(v => v != null));
   Plotly.react('ch-spread', [
-    { x: m.date, y: m.slope, mode: 'lines', line: { width: 2, color: css('--series-1') }, hovertemplate: '%{x|%b %Y}: %{y:+.2f}pp<extra></extra>' },
-  ], baseLayout({ shapes: [...recShapes(), { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 0, y1: 0, line: { color: css('--axis'), width: 1 } }],
-    hovermode: 'x', yaxis: { gridcolor: css('--grid'), ticksuffix: 'pp' } }), cfg);
+    { x: m.date, y: m.slope, mode: 'lines', line: { width: 2, color: s1 }, fill: 'tozeroy', fillcolor: hexA(s1, 0.14),
+      hovertemplate: '%{x|%b %Y}: %{y:+.2f}pp<extra></extra>' },
+  ], baseLayout({ margin: { l: 48, r: 16, t: 34, b: 36 }, hovermode: 'x',
+    shapes: [...recShapes(), { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 0, y1: 0, line: { color: s2, width: 1, dash: 'dot' } }],
+    xaxis: { gridcolor: css('--grid'), linecolor: css('--axis'), range: xFull, rangeselector: {
+      buttons: [{ count: 5, label: '5y', step: 'year', stepmode: 'backward' }, { count: 10, label: '10y', step: 'year', stepmode: 'backward' },
+                { count: 20, label: '20y', step: 'year', stepmode: 'backward' }, { step: 'all', label: 'All' }],
+      x: 0, y: 1.04, yanchor: 'bottom', bgcolor: css('--chip'), activecolor: css('--chip-active'), bordercolor: css('--border'), borderwidth: 1,
+      font: { color: css('--text-primary'), size: 11 } } },
+    yaxis: { gridcolor: css('--grid'), ticksuffix: 'pp', range: [lo - 0.5, hi + 0.5], zeroline: false } }), cfg);
 
   Plotly.react('ch-prob', [
-    { x: m.date, y: m.p_oos, name: 'Out-of-sample', mode: 'lines', line: { width: 2, color: css('--series-1') }, hovertemplate: '%{x|%b %Y}: %{y:.0f}%<extra>Out-of-sample</extra>' },
-    { x: m.date, y: m.p_in, name: 'In-sample fit', mode: 'lines', line: { width: 2, color: css('--series-2') }, hovertemplate: '%{x|%b %Y}: %{y:.0f}%<extra>In-sample</extra>' },
+    { x: m.date, y: m.p_oos, name: 'Out-of-sample', mode: 'lines', line: { width: 2, color: s1 }, hovertemplate: '%{y:.0f}%<extra>Out-of-sample</extra>' },
+    { x: m.date, y: m.p_in, name: 'In-sample fit', mode: 'lines', line: { width: 2, color: s2 }, hovertemplate: '%{y:.0f}%<extra>In-sample</extra>' },
   ], baseLayout({ showlegend: true, hovermode: 'x unified',
     shapes: [...recShapes(), { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 30, y1: 30, line: { color: css('--text-secondary'), width: 1, dash: 'dot' } }],
+    xaxis: { gridcolor: css('--grid'), linecolor: css('--axis'), range: xFull },
     yaxis: { gridcolor: css('--grid'), ticksuffix: '%', range: [0, 100] } }), cfg);
+}
+let linking = false;
+function linkZoom(a, b) {
+  document.getElementById(a).on('plotly_relayout', ev => {
+    if (linking) return;
+    const r0 = ev['xaxis.range[0]'] ?? (ev['xaxis.range'] || [])[0], r1 = ev['xaxis.range[1]'] ?? (ev['xaxis.range'] || [])[1];
+    const upd = r0 !== undefined ? { 'xaxis.range': [r0, r1] } : ev['xaxis.autorange'] ? { 'xaxis.range': xFull } : null;
+    if (!upd) return;
+    linking = true;
+    Plotly.relayout(b, upd).finally(() => { linking = false; });
+  });
+}
+// draw a line chart from left to right
+function drawIn(id, ms = 1400) {
+  const gd = document.getElementById(id), full = gd.data.map(t => ({ x: t.x, y: t.y })), n = full[0].x.length, t0 = performance.now();
+  const frame = now => {
+    const t = Math.min(1, (now - t0) / ms), k = Math.max(2, Math.round(easeOut(t) * n));
+    Plotly.restyle(gd, { x: full.map(f => f.x.slice(0, k)), y: full.map(f => f.y.slice(0, k)) });
+    if (t < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
 
-  const g = D.regimes, colors = stateColor(), n = D.states.length;
+// ---------------------------------------------------------------- regimes
+const g = D.regimes;
+const runs = (() => {   // consecutive weeks in the same regime -> [state, start, end]
+  const out = [];
+  g.state.forEach((s, i) => {
+    if (!out.length || out[out.length - 1][0] !== s) out.push([s, g.date[i], g.date[i]]);
+    else out[out.length - 1][2] = g.date[i];
+  });
+  for (let i = 0; i < out.length - 1; i++) out[i][2] = out[i + 1][1];
+  return out;
+})();
+function regimeShapes() {
+  const base = recShapes().filter(sh => sh.x1 >= g.date[0]).map(sh => Object.assign(sh, { yref: 'y domain' }));
+  if (!selected) return base;
+  const col = stateColor()[selected];
+  return base.concat(runs.filter(r => r[0] === selected).map(([, a, b]) => ({ type: 'rect', xref: 'x', yref: 'y domain', x0: a, x1: b, y0: 0, y1: 1,
+    fillcolor: hexA(col, 0.28), line: { width: 0 }, layer: 'below' })));
+}
+function regimeChart() {
+  const colors = stateColor(), n = D.states.length;
   const scale = D.states.flatMap((s, i) => [[i / n, colors[s]], [(i + 1) / n, colors[s]]]);
   Plotly.react('ch-regime', [
-    { x: g.px_date, y: g.px, mode: 'lines', showlegend: false, line: { width: 2, color: css('--text-secondary') }, xaxis: 'x', yaxis: 'y',
+    { x: g.px_date, y: g.px, mode: 'lines', showlegend: false, line: { width: 2, color: css('--text-primary') }, xaxis: 'x', yaxis: 'y',
       hovertemplate: '%{x|%d %b %Y}: %{y:,.0f}<extra>S&P 500 TR</extra>' },
     { x: g.date, y: ['Regime'], z: [g.code], type: 'heatmap', xaxis: 'x', yaxis: 'y2', showscale: false,
       zmin: -0.5, zmax: n - 0.5, colorscale: scale, customdata: [g.state], hovertemplate: '%{x|%d %b %Y}: %{customdata}<extra></extra>' },
-    ...D.states.map(s => ({ x: [null], y: [null], mode: 'markers', name: s, marker: { size: 10, symbol: 'square', color: colors[s] }, showlegend: true, hoverinfo: 'skip' })),
-  ], baseLayout({ showlegend: true, hovermode: 'closest', margin: { l: 56, r: 16, t: 8, b: 36 },
-    shapes: recShapes().filter(sh => sh.x1 >= g.date[0]).map(sh => Object.assign(sh, { yref: 'y domain' })),
+  ], baseLayout({ hovermode: 'closest',   // the regime chips above the chart double as its legend margin: { l: 56, r: 16, t: 8, b: 36 }, shapes: regimeShapes(),
     xaxis: { gridcolor: css('--grid'), linecolor: css('--axis'), anchor: 'y2', range: [g.date[0], g.date[g.date.length - 1]] },
     yaxis: { domain: [0.24, 1], type: 'log', gridcolor: css('--grid'), tickvals: [500, 1000, 2000, 5000, 10000, 20000, 50000], tickformat: ',d' },
     yaxis2: { domain: [0, 0.16], showticklabels: false, showgrid: false, ticks: '' } }), cfg);
+}
+function chips() {
+  const colors = stateColor();
+  document.getElementById('regime-chips').innerHTML = ['All', ...D.states].map(s => {
+    const on = (s === 'All' && !selected) || s === selected;
+    return `<button type="button" class="chip" data-state="${esc(s)}" aria-pressed="${on}">${s === 'All' ? '' : `<span class="swatch" style="background:${colors[s]}"></span>`}${esc(s)}</button>`;
+  }).join('');
+}
+function selectRegime(s) {
+  selected = (s === 'All' || s === selected) ? null : s;
+  chips();
+  Plotly.relayout('ch-regime', { shapes: regimeShapes() });
+  barOpacity();
+  document.querySelectorAll('#tbl-regimes tr[data-state]').forEach(tr => tr.classList.toggle('hl', tr.dataset.state === selected));
+  const st = D.regime_stats.find(x => x.state === selected);
+  document.getElementById('regime-info').innerHTML = st
+    ? `<b style="color:var(--text-primary)">${esc(st.state)}</b>: ${st.weeks} weeks (${st.share}% of the time) in ${st.episodes} spells · volatility ${st.vol}% · average 6m max drawdown ${st.mdd6}% · 6m excess return ${st.xs6}% ± ${st.xs6_ci}`
+    : 'Pick a regime (or click a bar below) to highlight its weeks on the chart.';
+}
+document.getElementById('regime-chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) selectRegime(b.dataset.state); });
 
-  const st = D.regime_stats, sc = st.map(s => colors[s.state]);
-  const bar = (id, key, fmt, extra = {}, yextra = {}) => Plotly.react(id, [Object.assign({
-    x: st.map(s => s.state), y: st.map(s => s[key]), type: 'bar', marker: { color: sc },
-    text: st.map(s => fmt(s[key])), textposition: 'outside', cliponaxis: false, textfont: { color: css('--text-primary') },
-    hovertemplate: '%{x}: %{text}<extra></extra>' }, extra)],
-    baseLayout({ bargap: 0.35, yaxis: Object.assign({ gridcolor: css('--grid'), ticksuffix: '%' }, yextra), xaxis: { linecolor: css('--axis'), tickfont: { size: 11 } } }), cfg);
-  const lo = Math.min(...st.map(s => s.mdd6));
-  bar('ch-vol', 'vol', v => v.toFixed(1) + '%');
-  // drawdowns are negative: put labels inside the bar ends so they never collide with the category labels
-  bar('ch-mdd', 'mdd6', v => v.toFixed(1) + '%', { textposition: 'inside', insidetextanchor: 'end',
-    textfont: { color: st.map((s, i) => i === 3 ? '#0b0b0b' : '#ffffff') } }, { range: [lo * 1.15, 0] });
-  bar('ch-xs', 'xs6', v => v.toFixed(1) + '%', { error_y: { type: 'data', array: st.map(s => s.xs6_ci), color: css('--text-secondary'), thickness: 1.5, width: 6 }, textposition: 'none',
-    hovertemplate: '%{x}: %{y:.1f}% ± %{error_y.array:.1f}<extra></extra>' });
+// ---------------------------------------------------------------- bars by regime (grow on first view, click to highlight)
+const st = D.regime_stats, BAR_IDS = ['ch-vol', 'ch-mdd', 'ch-xs'];
+const BAR_KEYS = { 'ch-vol': 'vol', 'ch-mdd': 'mdd6', 'ch-xs': 'xs6' };
+function barOpacity() {
+  BAR_IDS.forEach(id => Plotly.restyle(id, { 'marker.opacity': [st.map(s => !selected || s.state === selected ? 1 : 0.3)] }));
+}
+function barCharts() {
+  const colors = stateColor(), sc = st.map(s => colors[s.state]);
+  const bar = (id, key, extra = {}, yrange) => Plotly.react(id, [Object.assign({
+    x: st.map(s => s.state), y: st.map(s => s[key]), type: 'bar', marker: { color: sc, opacity: st.map(s => !selected || s.state === selected ? 1 : 0.3) },
+    text: st.map(s => s[key].toFixed(1) + '%'), textposition: 'outside', cliponaxis: false, textfont: { color: css('--text-primary') },
+    hovertemplate: '%{x}: %{text}<br><i>click to highlight</i><extra></extra>' }, extra)],
+    baseLayout({ bargap: 0.35, yaxis: { gridcolor: css('--grid'), ticksuffix: '%', range: yrange, zeroline: true, zerolinecolor: css('--axis') },
+      xaxis: { linecolor: css('--axis'), tickfont: { size: 11 } } }), cfg);
+  const v = st.map(s => s.vol), dd = st.map(s => s.mdd6), hi = st.map(s => s.xs6 + s.xs6_ci), lo = st.map(s => s.xs6 - s.xs6_ci);
+  bar('ch-vol', 'vol', {}, [0, Math.max(...v) * 1.2]);
+  // drawdowns are negative: labels sit inside the bar ends, in dark ink that reads on every series colour
+  bar('ch-mdd', 'mdd6', { textposition: 'inside', insidetextanchor: 'end', textfont: { color: css('--on-series') } }, [Math.min(...dd) * 1.15, 0]);
+  bar('ch-xs', 'xs6', { error_y: { type: 'data', array: st.map(s => s.xs6_ci), color: css('--text-secondary'), thickness: 1.5, width: 6 }, textposition: 'none',
+    hovertemplate: '%{x}: %{y:.1f}% ± %{error_y.array:.1f}<br><i>click to highlight</i><extra></extra>' },
+    [Math.min(0, ...lo) * 1.15, Math.max(...hi) * 1.15]);
+}
+function growBars(id) {
+  const key = BAR_KEYS[id];
+  Plotly.restyle(id, { y: [st.map(() => 0)] }).then(() =>
+    Plotly.animate(id, { data: [{ y: st.map(s => s[key]) }], traces: [0] },
+      { transition: { duration: 900, easing: 'cubic-out' }, frame: { duration: 900, redraw: false } }));
 }
 
+// ---------------------------------------------------------------- tables
 function tables() {
   const colors = stateColor();
   document.getElementById('tbl-regimes').innerHTML = '<tr><th>Regime</th><th>Weeks</th><th>Share</th><th>Spells (4w+)</th><th>Vol, ann.</th><th>Avg 6m max drawdown</th><th>6m excess return (95% CI)</th><th>6m hit rate</th></tr>' +
-    D.regime_stats.map(s => `<tr><td><span class="swatch" style="background:${colors[s.state]}"></span>${esc(s.state)}</td><td>${s.weeks}</td><td>${s.share}%</td><td>${s.episodes}</td>
+    D.regime_stats.map(s => `<tr data-state="${esc(s.state)}" class="${s.state === selected ? 'hl' : ''}"><td><span class="swatch" style="background:${colors[s.state]}"></span>${esc(s.state)}</td><td>${s.weeks}</td><td>${s.share}%</td><td>${s.episodes}</td>
       <td>${s.vol}%</td><td>${s.mdd6}%</td><td>${s.xs6}% ± ${s.xs6_ci}</td><td>${s.hit6}%</td></tr>`).join('');
   const cols = Object.keys(D.leads[0] || {});
   document.getElementById('tbl-leads').innerHTML = '<tr>' + cols.map(c => `<th>${esc(c.replace('_', ' '))}</th>`).join('') + '</tr>' +
@@ -370,14 +602,42 @@ function tables() {
     : '<tr><td>No alerts have fired since monitoring started; all signals are currently off.</td></tr>';
 }
 
-function renderAll() { tiles(); charts(); tables(); }
+// ---------------------------------------------------------------- render + entrance animations
+const ON_REVEAL = {
+  spread: () => drawIn('ch-spread'), prob: () => drawIn('ch-prob'),
+  vol: () => growBars('ch-vol'), mdd: () => growBars('ch-mdd'), xs: () => growBars('ch-xs'),
+};
+function reveal(el) {
+  const key = el.dataset.reveal;
+  el.classList.add('in');
+  if (revealed.has(key)) return;
+  revealed.add(key);
+  if (!MOTION) return;
+  if (key.startsWith('tile')) countUp(el.querySelector('.value'));
+  if (ON_REVEAL[key]) ON_REVEAL[key]();
+}
+let io = null;
+function observe() {
+  const cards = document.querySelectorAll('.card');
+  if (!MOTION || !('IntersectionObserver' in window)) { cards.forEach(c => c.classList.add('in')); return; }
+  io && io.disconnect();
+  io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); e.target.dataset.reveal ? reveal(e.target) : e.target.classList.add('in'); } }),
+    { threshold: 0.15 });
+  cards.forEach(c => revealed.has(c.dataset.reveal) ? c.classList.add('in') : io.observe(c));
+}
+function renderAll() {
+  tmStop(); tiles(); curveChart(); spreadCharts(); chips(); regimeChart(); barCharts(); tables(); observe();
+}
 document.getElementById('asof').textContent = D.kpis[1] ? D.kpis[1].as_of : '';
 document.getElementById('gen').textContent = D.generated;
 renderAll();
+// safety net: never leave a card hidden if the observer doesn't fire (print, odd embeds)
+setTimeout(() => document.querySelectorAll('.card:not(.in)').forEach(c => c.dataset.reveal ? reveal(c) : c.classList.add('in')), 4000);
+linkZoom('ch-spread', 'ch-prob'); linkZoom('ch-prob', 'ch-spread');
+BAR_IDS.forEach(id => document.getElementById(id).on('plotly_click', ev => selectRegime(ev.points[0].x)));
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderAll);
 // the viewer (e.g. claude.ai) may set data-theme on <html>; chart colours are read at render, so redraw
-const themeObserver = new MutationObserver(renderAll);
-themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+new MutationObserver(renderAll).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 </script>
 </body>
 </html>
