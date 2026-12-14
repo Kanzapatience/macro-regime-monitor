@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 from dotenv import load_dotenv
 
-from src import db, features, ingest_equity, ingest_fred, recession, regimes
+from src import dashboard, db, features, ingest_equity, ingest_fred, recession, regimes
 from src.config import REPORTS_DIR, ROOT
 
 STATES = ["Recovery", "Late cycle calm", "Late cycle stress", "Contraction"]
@@ -61,6 +61,7 @@ def refresh(full_models: bool) -> list[str]:
         if full_models:
             regimes.main()
             recession.main()
+        dashboard.main()          # reports/dashboard.html stays current
     conn = db.connect()
     errs = pd.read_sql("SELECT item, message FROM ingest_log WHERE status='error' AND ts >= ?", conn, params=(started,))
     conn.close()
