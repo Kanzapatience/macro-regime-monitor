@@ -1,0 +1,51 @@
+# Yield Curve & Macro Regime Monitor
+
+**Question:** Can the yield curve and macro indicators classify market regimes, and how have equities behaved in each?
+
+## Setup
+
+```powershell
+python -m venv $env:USERPROFILE\.venvs\macro-regime      # kept outside OneDrive
+& $env:USERPROFILE\.venvs\macro-regime\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env    # then add your FRED API key
+```
+
+## Phase 1: data backfill
+
+```powershell
+python -m src.ingest_fred      # FRED + ALFRED first-release values
+python -m src.ingest_equity    # ^GSPC, ^SP500TR, SPY from Yahoo Finance
+python -m src.coverage         # writes reports/data_coverage.md
+```
+
+Incremental refresh: `python -m src.ingest_fred --start 2026-12-01`
+
+## Storage (`data/macro.db`, SQLite)
+
+| Table | Contents |
+|---|---|
+| `series_meta` | FRED metadata (title, frequency, units, last updated) |
+| `observations` | Latest-vintage values, long format `(series_id, date, value)` |
+| `first_release` | ALFRED first-release value + date it was published (point-in-time, avoids look-ahead) |
+| `equity_prices` | OHLC, adjusted close, volume |
+| `ingest_log` | Every ingest run, success or error |
+
+## Data notes
+- `USREC` (NBER recessions) is used only to validate results, never as a model input.
+- FRED's HY OAS series (`BAMLH0A0HYM2`) has truncated history, so `BAA10Y` is the long-history credit proxy.
+- `^GSPC` is a price index (no dividends); `^SP500TR` (1988+) includes dividends.
+- Revised macro series (UNRATE, CPI, claims) are stored both as latest and as first-release values.
+  ALFRED first-release coverage starts at UNRATE 1960, CPI 1972, ICSA 2009; earlier periods need an assumed release lag
+  (median observed: UNRATE ~34 days, CPI ~46 days, claims ~5 days after the reference period).
+- October 2025 is missing from CPI, UNRATE and SAHMREALTIME: BLS did not collect it during the federal government shutdown.
+  This is a real gap, not an ingestion error.
+
+## Project layout
+```
+src/        ingestion, features, regime models
+data/       SQLite DB (git-ignored)
+notebooks/  analysis
+reports/    generated reports
+n8n/        exported workflow JSON (Phase 6)
+```
