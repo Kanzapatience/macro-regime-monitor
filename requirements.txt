@@ -8,3 +8,4 @@ matplotlib>=3.8
 statsmodels>=0.14
 hmmlearn>=0.3
 jupyter>=1.0
+imageio-ffmpeg>=0.5  # only for scripts/make_*_video.py
