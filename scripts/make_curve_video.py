@@ -6,6 +6,7 @@ slower so the viewer can see them. Ends on a summary card.
 
 Usage:
     python scripts/make_curve_video.py                 # -> content/media/day5_yield_curve.mp4 (+ preview PNGs)
+    python scripts/make_curve_video.py --theme light   # -> ..._light.mp4
     python scripts/make_curve_video.py --preview-only  # just the preview frames, no video
 Needs: matplotlib, imageio-ffmpeg (pip install imageio-ffmpeg).
 """
@@ -30,13 +31,23 @@ INTRO_S, MAIN_S, HOLD_S, FADE_S, CARD_S = 1.5, 22.0, 1.0, 0.8, 4.5
 SLOW = 2.5  # inverted or recession months get this much more screen time
 
 # dashboard dark theme
-PAGE, SURF, TEXT, MUTED, GRID, AXIS = "#120d1f", "#1b1430", "#f1eafc", "#a99bc4", "#2a2140", "#4a3d66"
-VIOLET, PINK, SHADE = "#9a7cf0", "#d9468c", "#c0a0ff"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import video_theme  # noqa: E402
+
+
+def ink(c):
+    return video_theme.ink(c, THEME)
+
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 TENORS = ["3-month", "2-year", "5-year", "10-year", "30-year"]
 
-plt.rcParams.update({"font.family": ["Segoe UI", "DejaVu Sans"], "text.color": TEXT, "axes.edgecolor": AXIS,
-                     "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED})
+def set_theme(name):
+    video_theme.apply(name, globals())
+    plt.rcParams.update({"font.family": ["Segoe UI", "DejaVu Sans"], "text.color": TEXT, "axes.edgecolor": AXIS,
+                         "axes.labelcolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED})
+
+
+set_theme("dark")
 
 
 def load():
@@ -62,7 +73,7 @@ def build(dates, y, rec):
     pos = np.interp(np.linspace(0, cum[-2], n_main), cum[:-1], np.arange(n))
 
     fig = plt.figure(figsize=(W / 100, H / 100), dpi=100, facecolor=PAGE)
-    fig.text(0.07, 0.955, f"THE US TREASURY YIELD CURVE · {dates[0][:4]} → {dates[-1][:4]}", color=VIOLET,
+    fig.text(0.07, 0.955, f"THE US TREASURY YIELD CURVE · {dates[0][:4]} → {dates[-1][:4]}", color=ink(VIOLET),
              fontsize=15, fontweight="bold", family=["Consolas", "DejaVu Sans Mono"])
     fig.text(0.07, 0.912, "Watch it flip before recessions", fontsize=36, fontweight="bold")
     fig.text(0.07, 0.882, "Monthly average yields. When short-term rates rise above long-term rates,",
@@ -89,8 +100,8 @@ def build(dates, y, rec):
     # readout row
     spread_txt = fig.text(0.07, 0.375, "", fontsize=20)
     pill_inv = fig.text(0.47, 0.375, "▼ INVERTED", fontsize=15, fontweight="bold", color="#ffffff",
-                        bbox=dict(boxstyle="round,pad=0.45,rounding_size=0.9", fc=PINK, ec="none"))
-    pill_rec = fig.text(0.68, 0.375, "■ RECESSION", fontsize=15, fontweight="bold", color=PAGE,
+                        bbox=dict(boxstyle="round,pad=0.45,rounding_size=0.9", fc=ink(PINK), ec="none"))
+    pill_rec = fig.text(0.68, 0.375, "■ RECESSION", fontsize=15, fontweight="bold", color="#1a1328",
                         bbox=dict(boxstyle="round,pad=0.45,rounding_size=0.9", fc=SHADE, ec="none"))
 
     # 10y-3m timeline
@@ -103,7 +114,7 @@ def build(dates, y, rec):
     starts = np.flatnonzero(rec & ~np.r_[False, rec[:-1]])
     ends = np.flatnonzero(rec & ~np.r_[rec[1:], False])
     for a, b in zip(starts, ends):
-        tl.axvspan(years[a] - 0.04, years[b] + 0.04, color=SHADE, alpha=0.18, lw=0)
+        tl.axvspan(years[a] - 0.04, years[b] + 0.04, color=SHADE, alpha=SHADE_ALPHA, lw=0)
     tl.set_xticks(range(1980, int(years[-1]) + 1, 10))
     tl.set_yticks([-2, 0, 2, 4])
     tl.tick_params(length=0, labelsize=13, pad=6)
@@ -122,8 +133,8 @@ def build(dates, y, rec):
     card = [
         fig.text(0.5, 0.60, "Inverted before all 8", fontsize=48, fontweight="bold", ha="center", zorder=11),
         fig.text(0.5, 0.555, "US recessions since 1962", fontsize=48, fontweight="bold", ha="center", zorder=11),
-        fig.text(0.5, 0.48, "Median warning: 12 months (range 6 to 17)", fontsize=24, color=VIOLET, ha="center", zorder=11),
-        fig.text(0.5, 0.44, "Two false alarms: 1966-67 and 2022-24", fontsize=24, color=PINK, ha="center", zorder=11),
+        fig.text(0.5, 0.48, "Median warning: 12 months (range 6 to 17)", fontsize=24, color=ink(VIOLET), ha="center", zorder=11),
+        fig.text(0.5, 0.44, "Two false alarms: 1966-67 and 2022-24", fontsize=24, color=ink(PINK), ha="center", zorder=11),
         fig.text(0.5, 0.38, "A warning light, not a countdown.", fontsize=22, color=MUTED, ha="center", zorder=11),
         fig.text(0.5, 0.30, "Research project · not investment advice", fontsize=15, color=MUTED, ha="center", zorder=11),
     ]
@@ -161,20 +172,23 @@ def build(dates, y, rec):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--preview-only", action="store_true")
+    ap.add_argument("--theme", choices=["dark", "light"], default="dark")
     args = ap.parse_args()
+    set_theme(args.theme)
+    sfx = "" if args.theme == "dark" else "_light"
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     dates, y, rec = load()
     fig, show, plan, dates = build(dates, y, rec)
 
     # stills: a cover frame (1980 inversion + recession), today, and the end card
     for name, p, a in [("cover_1980", dates.index("1980-04"), 0), ("today", len(dates) - 1, 0), ("endcard", len(dates) - 1, 1)]:
-        plt.imsave(OUT_DIR / f"day5_{name}.png", show(p, a))
+        plt.imsave(OUT_DIR / f"day5_{name}{sfx}.png", show(p, a))
     print("wrote preview PNGs to", OUT_DIR)
     if args.preview_only:
         return 0
 
     import imageio_ffmpeg
-    out = OUT_DIR / "day5_yield_curve.mp4"
+    out = OUT_DIR / f"day5_yield_curve{sfx}.mp4"
     wr = imageio_ffmpeg.write_frames(str(out), (W, H), fps=FPS, codec="libx264", macro_block_size=2,
                                      output_params=["-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart"])
     wr.send(None)
